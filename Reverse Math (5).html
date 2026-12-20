@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reverse Math</title>
+<meta name="claude:search" content="A fast mobile number puzzle game. Fill the blanks in an equation using number tiles so it equals the target before the timer runs out. You can miss three times before the game ends. Similar to Reverse Math and other target-number math games.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fac84a;--card:#fffaf0;--ink:#2a2118;--tile:#e0a915;--tileink:#2a2118;--slot:#efe4cb;--red:#c0392b;--green:#3f9a55;--muted:#7a6b55;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#2b2112;--card:#3a2e1c;--ink:#f6ecd6;--tile:#e0a915;--tileink:#2a2118;--slot:#4a3b24;--red:#ff6b5a;--green:#5fcf7d;--muted:#bba98a}}
+:root[data-theme="dark"]{--bg:#2b2112;--card:#3a2e1c;--ink:#f6ecd6;--tile:#e0a915;--tileink:#2a2118;--slot:#4a3b24;--red:#ff6b5a;--green:#5fcf7d;--muted:#bba98a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",Arial,sans-serif;display:flex;justify-content:center}
+#app{width:100%;max-width:440px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:center;justify-content:space-between;font-weight:700}
+.hearts{font-size:24px;letter-spacing:4px}
+.score{font-size:18px}
+#time{font-size:48px;font-weight:800;text-align:center;color:var(--red);line-height:1}
+.bar{height:8px;background:var(--slot);border-radius:8px;overflow:hidden}
+#fill{height:100%;width:100%;background:var(--red);transition:width .1s linear}
+.card{background:var(--card);border-radius:28px;padding:20px 12px;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.15)}
+.lbl{color:var(--muted);font-size:15px;font-weight:700}
+#target{display:inline-block;margin:6px 0 18px;padding:6px 36px;border-radius:20px;background:var(--slot);font-size:64px;font-weight:800}
+#eq{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:nowrap}
+.box{width:56px;height:64px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;border:0;font-family:inherit}
+.fixed{background:var(--tile);color:var(--tileink)}
+.slot{background:var(--slot);color:var(--ink);border:3px dashed var(--muted);cursor:pointer}
+.slot.on{background:var(--tile);color:var(--tileink);border:0}
+.op{font-size:26px;font-weight:700;width:22px;text-align:center;color:var(--muted)}
+#tiles{display:flex;justify-content:center;gap:10px;margin-top:6px}
+.tile{width:64px;height:72px;border-radius:16px;border:0;background:var(--card);color:var(--ink);font:800 32px inherit;font-family:inherit;box-shadow:0 5px 0 rgba(0,0,0,.2);cursor:pointer}
+.tile:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.2)}
+.tile.used{visibility:hidden}
+.ok{animation:ok .35s}.bad{animation:bad .4s}
+@keyframes ok{50%{background:var(--green)}}
+@keyframes bad{0%,100%{transform:none}25%{transform:translateX(-8px);background:var(--red)}75%{transform:translateX(8px);background:var(--red)}}
+@media (prefers-reduced-motion:reduce){.ok,.bad{animation:none}}
+.overlay{position:fixed;inset:0;background:rgba(20,14,6,.82);display:flex;align-items:center;justify-content:center;padding:24px;z-index:5}
+.overlay.hide{display:none}
+.panel{background:var(--card);border-radius:28px;padding:28px 24px;text-align:center;max-width:340px;width:100%}
+.panel h1{margin:0 0 8px;font-size:34px}
+.panel p{margin:6px 0;color:var(--muted)}
+.big{font-size:56px;font-weight:800;color:var(--ink)}
+.go{margin-top:16px;width:100%;padding:16px;border:0;border-radius:16px;background:var(--green);color:#fff;font:800 20px inherit;font-family:inherit;cursor:pointer}
+.msg{min-height:22px;text-align:center;font-weight:700;color:var(--ink)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top"><div class="hearts" id="hearts"></div><div class="score">Score <span id="score">0</span></div></div>
+  <div id="time">0:10</div>
+  <div class="bar"><div id="fill"></div></div>
+  <div class="card" id="card">
+    <div class="lbl">Target</div>
+    <div id="target">0</div>
+    <div id="eq"></div>
+  </div>
+  <div class="msg" id="msg">Fill the blanks to hit the target</div>
+  <div id="tiles"></div>
+</div>
+<div class="overlay" id="ov">
+  <div class="panel">
+    <h1 id="ovt">Reverse Math</h1>
+    <div class="big" id="ovs" style="display:none"></div>
+    <p id="ovp">Tap number tiles to fill the blanks so the equation equals the target. Multiplication goes first. Three misses and you are out.</p>
+    <p id="best"></p>
+    <button class="go" id="go">Play</button>
+  </div>
+</div>
+<script>
+(function(){
+var OPS=["+","−","×"],MAXMISS=3;
+var s={score:0,miss:0,eq:null,slots:[null,null],tiles:[],t:0,limit:10,timer:null,lock:false};
+var $=function(i){return document.getElementById(i)};
+var best=0;
+try{best=parseInt(localStorage.getItem("rm-best"))||0}catch(e){}
+
+function calc(n,o){
+  var terms=[n[0]];
+  for(var i=0;i<o.length;i++){
+    if(o[i]==="×")terms[terms.length-1]*=n[i+1];
+    else terms.push(o[i]==="+"?n[i+1]:-n[i+1]);
+  }
+  return terms.reduce(function(a,b){return a+b},0);
+}
+function rnd(a,b){return a+Math.floor(Math.random()*(b-a+1))}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=rnd(0,i),t=a[i];a[i]=a[j];a[j]=t}return a}
+
+function makeEq(){
+  var n,o,t;
+  do{
+    n=[rnd(1,9),rnd(1,9),rnd(1,9),rnd(1,9)];
+    o=[OPS[rnd(0,2)],OPS[rnd(0,2)],OPS[rnd(0,2)]];
+    t=calc(n,o);
+  }while(t<1||t>99);
+  return {n:n,o:o,t:t};
+}
+function newRound(){
+  s.eq=makeEq();
+  s.slots=[null,null];
+  var vals=[s.eq.n[2],s.eq.n[3],rnd(1,9),rnd(1,9)];
+  s.tiles=shuffle(vals.map(function(v,i){return {id:i,v:v,used:false}}));
+  s.limit=Math.max(5,10-Math.floor(s.score/4));
+  s.t=s.limit;
+  s.lock=false;
+  $("msg").textContent="Fill the blanks to hit the target";
+  render();
+  clearInterval(s.timer);
+  s.timer=setInterval(tick,100);
+}
+function tick(){
+  s.t-=0.1;
+  if(s.t<=0){s.t=0;clearInterval(s.timer);fail("Time is up")}
+  paintTime();
+}
+function paintTime(){
+  var sec=Math.ceil(s.t);
+  $("time").textContent="0:"+(sec<10?"0":"")+sec;
+  $("fill").style.width=(s.t/s.limit*100)+"%";
+}
+function render(){
+  var h="";
+  for(var i=0;i<MAXMISS;i++)h+=i<MAXMISS-s.miss?"❤️":"🖤";
+  $("hearts").textContent=h;
+  $("score").textContent=s.score;
+  $("target").textContent=s.eq.t;
+  var e=s.eq,html="";
+  for(var i=0;i<4;i++){
+    if(i<2)html+='<div class="box fixed">'+e.n[i]+'</div>';
+    else{
+      var tl=s.slots[i-2];
+      html+='<button class="box slot'+(tl?" on":"")+'" data-s="'+(i-2)+'">'+(tl?tl.v:"")+'</button>';
+    }
+    if(i<3)html+='<div class="op">'+e.o[i]+'</div>';
+  }
+  $("eq").innerHTML=html;
+  $("tiles").innerHTML=s.tiles.map(function(t){
+    return '<button class="tile'+(t.used?" used":"")+'" data-t="'+t.id+'">'+t.v+'</button>';
+  }).join("");
+  paintTime();
+}
+function flash(cls){
+  var c=$("card");c.classList.remove("ok","bad");void c.offsetWidth;c.classList.add(cls);
+}
+function check(){
+  var n=[s.eq.n[0],s.eq.n[1],s.slots[0].v,s.slots[1].v];
+  s.lock=true;clearInterval(s.timer);
+  if(calc(n,s.eq.o)===s.eq.t){
+    s.score++;flash("ok");$("msg").textContent="Correct!";render();
+    setTimeout(newRound,500);
+  }else fail("Not quite");
+}
+function fail(text){
+  s.lock=true;clearInterval(s.timer);
+  s.miss++;flash("bad");$("msg").textContent=text;render();
+  if(s.miss>=MAXMISS)setTimeout(over,700);
+  else setTimeout(newRound,800);
+}
+function over(){
+  if(s.score>best){best=s.score;try{localStorage.setItem("rm-best",best)}catch(e){}}
+  $("ovt").textContent="Game over";
+  $("ovs").style.display="block";$("ovs").textContent=s.score;
+  $("ovp").textContent="Equations solved before three misses.";
+  $("best").textContent="Best: "+best;
+  $("go").textContent="Play again";
+  $("ov").classList.remove("hide");
+}
+function start(){
+  s.score=0;s.miss=0;
+  $("ov").classList.add("hide");
+  newRound();
+}
+$("tiles").addEventListener("click",function(ev){
+  var b=ev.target.closest(".tile");if(!b||s.lock)return;
+  var t=s.tiles[0],id=+b.dataset.t;
+  t=s.tiles.filter(function(x){return x.id===id})[0];
+  if(t.used)return;
+  var i=s.slots[0]?(s.slots[1]?-1:1):0;
+  if(i<0)return;
+  s.slots[i]=t;t.used=true;render();
+  if(s.slots[0]&&s.slots[1])check();
+});
+$("eq").addEventListener("click",function(ev){
+  var b=ev.target.closest(".slot");if(!b||s.lock)return;
+  var i=+b.dataset.s,t=s.slots[i];
+  if(!t)return;
+  t.used=false;s.slots[i]=null;render();
+});
+$("go").addEventListener("click",start);
+if(best)$("best").textContent="Best: "+best;
+})();
+</script>
+</body>
+</html>
